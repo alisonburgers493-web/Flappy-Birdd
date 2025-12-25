@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flappy Bird Game</title>
+    <style>
+        body { margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; background: #000; font-family: Arial, sans-serif; }
+        canvas { display: block; box-shadow: 0 0 20px rgba(0,0,0,0.8); }
+        #startScreen { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: white; }
+        #startButton { padding: 15px 30px; font-size: 24px; background: #ffda79; border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 5px #cca300; }
+        #startButton:active { transform: translateY(5px); box-shadow: 0 0 #cca300; }
+        #gameOverScreen { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: white; display: none; }
+        #restartButton { padding: 15px 30px; font-size: 24px; background: #ffda79; border: none; border-radius: 10px; cursor: pointer; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="400" height="600"></canvas>
+    
+    <div id="startScreen">
+        <h1>Flappy Bird</h1>
+        <p>Click, Space or tap to flap</p>
+        <button id="startButton">Start Game</button>
+    </div>
+    
+    <div id="gameOverScreen">
+        <h1>Game Over</h1>
+        <p>Score: <span id="finalScore">0</span></p>
+        <p>Best Score: <span id="bestScore">0</span></p>
+        <button id="restartButton">Play Again</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startButton = document.getElementById('startButton');
+        const restartButton = document.getElementById('restartButton');
+        const finalScoreEl = document.getElementById('finalScore');
+        const bestScoreEl = document.getElementById('bestScore');
+        
+        let bestScore = localStorage.getItem('flappyBirdBest') || 0;
+        bestScoreEl.textContent = bestScore;
+        
+        // Game variables
+        let bird = { x: 100, y: canvas.height / 2, width: 50, height: 40, velocity: 0, gravity: 0.6, lift: -10, rotation: 0, maxVelocity: 10 };
+        let pipes = [];
+        let score = 0;
+        let gameRunning = false;
+        let frame = 0;
+        
+        function generatePipe() {
+            const gap = 250;
+            const minHeight = 80;
+            const maxHeight = canvas.height - gap - minHeight - 100;
+            const topHeight = Math.floor(Math.random() * (maxHeight - minHeight)) + minHeight;
+            pipes.push({
+                x: canvas.width,
+                topHeight: topHeight,
+                gap: gap,
+                width: 80,
+                passed: false
+            });
+        }
+        
+        function drawBackground() {
+            // Sky with gradient (realistic day sky)
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height - 100);
+            skyGradient.addColorStop(0, '#87CEEB'); // Light blue at top
+            skyGradient.addColorStop(0.5, '#ADD8E6'); // Pale blue in middle
+            skyGradient.addColorStop(1, '#B0E0E6'); // Slightly darker near horizon
+            ctx.fillStyle = skyGradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height - 100);
+
+            // Sun (soft yellow)
+            ctx.fillStyle = 'rgba(255, 215, 0, 0.7)'; // Pale yellow with transparency
+            ctx.beginPath();
+            ctx.arc(80, 80, 40, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Clouds (realistic soft shapes)
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.6)'; // Soft white with transparency
+            ctx.beginPath();
+            ctx.ellipse(60, 120, 50, 30, 0, 0, Math.PI * 2); // Main cloud body
+            ctx.ellipse(90, 110, 30, 20, 0, 0, Math.PI * 2); // Smaller part
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.ellipse(220, 150, 70, 40, 0, 0, Math.PI * 2); // Another cloud
+            ctx.ellipse(250, 140, 40, 25, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ground (realistic grass field)
+            const grassGradient = ctx.createLinearGradient(0, canvas.height - 100, 0, canvas.height);
+            grassGradient.addColorStop(0, '#228B22'); // Forest green at top
+            grassGradient.addColorStop(0.5, '#32CD32'); // Lime green in middle
+            grassGradient.addColorStop(1, '#90EE90'); // Light green at bottom
+            ctx.fillStyle = grassGradient;
+            ctx.fillRect(0, canvas.height - 100, canvas.width, 100);
+
+            // Subtle grass texture (simple lines)
+            ctx.strokeStyle = 'rgba(34, 139, 34, 0.8)';
+            ctx.lineWidth = 2;
+            for (let x = 0; x < canvas.width; x += 10) {
+                ctx.beginPath();
+                ctx.moveTo(x, canvas.height - 100);
+                ctx.lineTo(x + 5, canvas.height - 80);
+                ctx.stroke();
+            }
+        }
+        
+        function drawPipes() {
+            pipes.forEach(pipe => {
+                ctx.fillStyle = '#4caf50';
+                ctx.fillRect(pipe.x, 0, pipe.width, pipe.topHeight);
+                ctx.fillStyle = '#66bb6a';
+                ctx.fillRect(pipe.x - 5, pipe.topHeight - 40, pipe.width + 10, 40);
+                
+                ctx.fillStyle = '#4caf50';
+                ctx.fillRect(pipe.x, pipe.topHeight + pipe.gap, pipe.width, canvas.height - (pipe.topHeight + pipe.gap) - 100);
+                ctx.fillStyle = '#66bb6a';
+                ctx.fillRect(pipe.x - 5, pipe.topHeight + pipe.gap, pipe.width + 10, 40);
+                
+                ctx.strokeStyle = '#2e7d32';
+                ctx.lineWidth = 4;
+                ctx.strokeRect(pipe.x, 0, pipe.width, pipe.topHeight);
+                ctx.strokeRect(pipe.x, pipe.topHeight + pipe.gap, pipe.width, canvas.height - (pipe.topHeight + pipe.gap) - 100);
+            });
+        }
+        
+        function drawBird() {
+            ctx.save();
+            ctx.translate(bird.x + bird.width/2, bird.y + bird.height/2);
+            ctx.rotate(bird.rotation);
+            
+            ctx.fillStyle = '#ffeb3b';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, bird.width/2, bird.height/2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            
+            ctx.fillStyle = '#ffc107';
+            ctx.beginPath();
+            ctx.ellipse(-10, 0, 20, 30, Math.PI / 4, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(10, -5, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(13, -5, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(15, -7, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = '#ff5722';
+            ctx.beginPath();
+            ctx.moveTo(20, 0);
+            ctx.lineTo(35, -5);
+            ctx.lineTo(35, 5);
+            ctx.closePath();
+            ctx.fill();
+            
+            ctx.restore();
+        }
+        
+        function update() {
+            if (!gameRunning) return;
+            
+            bird.velocity += bird.gravity;
+            if (bird.velocity > bird.maxVelocity) bird.velocity = bird.maxVelocity;
+            bird.y += bird.velocity;
+            bird.rotation = Math.min(Math.max(bird.velocity * 0.08, -Math.PI/4), Math.PI/2);
+            
+            pipes.forEach((pipe, i) => {
+                pipe.x -= 2;
+                if (!pipe.passed && pipe.x + pipe.width < bird.x) {
+                    pipe.passed = true;
+                    score++;
+                }
+                if (pipe.x + pipe.width < 0) pipes.splice(i, 1);
+            });
+            
+            frame++;
+            if (frame % 150 === 0) generatePipe();
+            
+            if (bird.y + bird.height/2 > canvas.height - 100 || bird.y - bird.height/2 < 0) gameOver();
+            
+            pipes.forEach(pipe => {
+                const buffer = 10;
+                if (bird.x + bird.width/2 + buffer > pipe.x && bird.x - bird.width/2 - buffer < pipe.x + pipe.width) {
+                    if (bird.y - buffer < pipe.topHeight || bird.y + buffer > pipe.topHeight + pipe.gap) {
+                        gameOver();
+                    }
+                }
+            });
+        }
+        
+        function draw() {
+            drawBackground();
+            drawPipes();
+            drawBird();
+            
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 5;
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.strokeText(score, canvas.width / 2, 80);
+            ctx.fillText(score, canvas.width / 2, 80);
+        }
+        
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+        
+        function startGame() {
+            startScreen.style.display = 'none';
+            pipes = [];
+            bird.y = canvas.height / 2;
+            bird.velocity = 0;
+            bird.rotation = 0;
+            score = 0;
+            frame = 0;
+            generatePipe();
+            gameRunning = true;
+        }
+        
+        function gameOver() {
+            gameRunning = false;
+            finalScoreEl.textContent = score;
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('flappyBirdBest', bestScore);
+                bestScoreEl.textContent = bestScore;
+            }
+            gameOverScreen.style.display = 'block';
+        }
+        
+        function flap() {
+            if (gameRunning) bird.velocity = bird.lift;
+        }
+        
+        startButton.onclick = startGame;
+        restartButton.onclick = () => { gameOverScreen.style.display = 'none'; startGame(); };
+        canvas.onclick = flap;
+        document.onkeydown = e => { if (e.code === 'Space') { e.preventDefault(); if (!gameRunning && startScreen.style.display !== 'none') startGame(); else flap(); } };
+        canvas.ontouchstart = e => { e.preventDefault(); if (!gameRunning && startScreen.style.display !== 'none') startGame(); else flap(); };
+        
+        loop();
+    </script>
+</body>
+</html>
